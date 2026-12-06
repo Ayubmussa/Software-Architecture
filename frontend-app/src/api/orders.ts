@@ -44,6 +44,23 @@ export interface PaymentIntentResponse {
   paymentStatus: 'PROCESSING' | 'SUCCEEDED' | 'FAILED' | 'REQUIRES_PAYMENT' | 'NOT_REQUIRED'
 }
 
+// The API may send money fields as strings (decimal columns); the UI wants numbers.
+type NumOrStr = number | string
+type OrderRaw = Omit<OrderResponse, 'totalAmount' | 'discountAmount' | 'items'> & {
+  totalAmount: NumOrStr
+  discountAmount?: NumOrStr | null
+  items?: (Omit<OrderItemResponse, 'unitPrice'> & { unitPrice: NumOrStr })[]
+}
+
+function normalizeOrder(o: OrderRaw): OrderResponse {
+  return {
+    ...o,
+    totalAmount: Number(o.totalAmount),
+    discountAmount: Number(o.discountAmount || 0),
+    items: (o.items || []).map((it) => ({ ...it, unitPrice: Number(it.unitPrice) })),
+  }
+}
+
 // Prices and the buyer are decided by the server; only product ids and quantities are sent.
 export async function createOrder(
   items: CartItem[],
@@ -60,45 +77,15 @@ export async function createOrder(
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
 
-  const res = await axios.post(`${API_BASE}/api/orders`, payload, { headers })
-  const o = res.data as any
-  return {
-    ...o,
-    totalAmount: typeof o.totalAmount === 'number' ? o.totalAmount : Number(o.totalAmount),
-    discountAmount: typeof o.discountAmount === 'number' ? o.discountAmount : Number(o.discountAmount || 0),
-    items: (o.items || []).map((it: any) => ({
-      ...it,
-      unitPrice: typeof it.unitPrice === 'number' ? it.unitPrice : Number(it.unitPrice),
-    })),
-  }
+  const res = await axios.post<OrderRaw>(`${API_BASE}/api/orders`, payload, { headers })
+  return normalizeOrder(res.data)
 }
 
 export async function getOrdersForUser(userId: number, token?: string | null): Promise<OrderResponse[]> {
   const headers: Record<string, string> = {}
   if (token) headers.Authorization = `Bearer ${token}`
-  const res = await axios.get<OrderResponse[]>(`${API_BASE}/api/orders/user/${userId}`, { headers })
-  const raw = res.data as any[]
-  return raw.map((o) => ({
-    ...o,
-    totalAmount: typeof o.totalAmount === 'number' ? o.totalAmount : Number(o.totalAmount),
-    discountAmount: typeof o.discountAmount === 'number' ? o.discountAmount : Number(o.discountAmount || 0),
-    items: (o.items || []).map((it: any) => ({
-      ...it,
-      unitPrice: typeof it.unitPrice === 'number' ? it.unitPrice : Number(it.unitPrice),
-    })),
-  }))
-}
-
-function normalizeOrder(o: any): OrderResponse {
-  return {
-    ...o,
-    totalAmount: typeof o.totalAmount === 'number' ? o.totalAmount : Number(o.totalAmount),
-    discountAmount: typeof o.discountAmount === 'number' ? o.discountAmount : Number(o.discountAmount || 0),
-    items: (o.items || []).map((it: any) => ({
-      ...it,
-      unitPrice: typeof it.unitPrice === 'number' ? it.unitPrice : Number(it.unitPrice),
-    })),
-  }
+  const res = await axios.get<OrderRaw[]>(`${API_BASE}/api/orders/user/${userId}`, { headers })
+  return res.data.map(normalizeOrder)
 }
 
 export async function getAllOrders(
@@ -109,12 +96,11 @@ export async function getAllOrders(
   const query: Record<string, number> = {}
   if (params?.skip != null) query.skip = params.skip
   if (params?.limit != null) query.limit = params.limit
-  const res = await axios.get<OrderResponse[]>(`${API_BASE}/api/orders`, {
+  const res = await axios.get<OrderRaw[]>(`${API_BASE}/api/orders`, {
     headers: { Authorization: `Bearer ${token}` },
     params: query,
   })
-  const raw = res.data as any[]
-  const items = raw.map(normalizeOrder)
+  const items = res.data.map(normalizeOrder)
   return { items, total: totalCountHeader(res.headers?.['x-total-count'], items.length) }
 }
 
@@ -134,21 +120,12 @@ export async function confirmPayment(
   token: string | null
 ): Promise<OrderResponse> {
   if (!token) throw new Error('Auth required')
-  const res = await axios.post<OrderResponse>(
+  const res = await axios.post<OrderRaw>(
     `${API_BASE}/api/orders/${orderId}/payment-webhook`,
     { paymentReference, status: 'succeeded' },
     { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } }
   )
-  const o = res.data as any
-  return {
-    ...o,
-    totalAmount: typeof o.totalAmount === 'number' ? o.totalAmount : Number(o.totalAmount),
-    discountAmount: typeof o.discountAmount === 'number' ? o.discountAmount : Number(o.discountAmount || 0),
-    items: (o.items || []).map((it: any) => ({
-      ...it,
-      unitPrice: typeof it.unitPrice === 'number' ? it.unitPrice : Number(it.unitPrice),
-    })),
-  }
+  return normalizeOrder(res.data)
 }
 
 export async function updateOrderStatus(
@@ -157,20 +134,11 @@ export async function updateOrderStatus(
   token: string | null
 ): Promise<OrderResponse> {
   if (!token) throw new Error('Auth required')
-  const res = await axios.patch<OrderResponse>(
+  const res = await axios.patch<OrderRaw>(
     `${API_BASE}/api/orders/${orderId}`,
     { status },
     { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } }
   )
-  const o = res.data as any
-  return {
-    ...o,
-    totalAmount: typeof o.totalAmount === 'number' ? o.totalAmount : Number(o.totalAmount),
-    discountAmount: typeof o.discountAmount === 'number' ? o.discountAmount : Number(o.discountAmount || 0),
-    items: (o.items || []).map((it: any) => ({
-      ...it,
-      unitPrice: typeof it.unitPrice === 'number' ? it.unitPrice : Number(it.unitPrice),
-    })),
-  }
+  return normalizeOrder(res.data)
 }
 

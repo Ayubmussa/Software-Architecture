@@ -1,6 +1,7 @@
 import axios from 'axios'
 import type { ProductReview, PaginatedResult } from './products'
 import type { OrderResponse } from './orders'
+import type { OpsOverview } from '../lib/shop'
 
 const API_BASE = 'http://localhost:4000'
 
@@ -39,7 +40,7 @@ export interface AdminAuditLog {
   actor?: { id: string; email?: string; role?: string } | null
   action: string
   target: string
-  details?: any
+  details?: Record<string, unknown> | null
 }
 
 function authHeader(token: string | null): Record<string, string> {
@@ -107,7 +108,7 @@ export async function adminUpdateReview(
 export async function adminListPromotions(token: string | null): Promise<PromotionRule[]> {
   const res = await axios.get(`${API_BASE}/api/orders/promotions`, { headers: authHeader(token) })
   const raw = Array.isArray(res.data) ? res.data : []
-  return raw.map((r: any) => ({
+  return raw.map((r: PromotionRule) => ({
     ...r,
     percentOff: Number(r.percentOff || 0),
     minBasketAmount: Number(r.minBasketAmount || 0),
@@ -157,8 +158,8 @@ export async function adminUpdateShipment(
   return res.data as OrderResponse
 }
 
-export async function adminOpsOverview(token: string | null): Promise<any> {
-  const res = await axios.get(`${API_BASE}/api/admin/ops/overview`, { headers: authHeader(token) })
+export async function adminOpsOverview(token: string | null): Promise<OpsOverview> {
+  const res = await axios.get<OpsOverview>(`${API_BASE}/api/admin/ops/overview`, { headers: authHeader(token) })
   return res.data
 }
 

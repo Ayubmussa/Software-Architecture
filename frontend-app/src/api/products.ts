@@ -52,13 +52,19 @@ export async function fetchCategories(): Promise<string[]> {
   return Array.isArray(res.data) ? res.data : []
 }
 
-function normalizeProduct(p: any): Product {
+type ProductRaw = Omit<Product, 'price' | 'rating_avg' | 'rating_count'> & {
+  price: number | string
+  rating_avg?: number | string | null
+  rating_count?: number | string | null
+}
+
+function normalizeProduct(p: ProductRaw): Product {
   return {
     ...p,
-    price: typeof p.price === 'number' ? p.price : Number(p.price),
+    price: Number(p.price),
     rating_avg: p.rating_avg != null ? Number(p.rating_avg) : null,
     rating_count: p.rating_count != null ? Number(p.rating_count) : 0,
-  } as Product
+  }
 }
 
 export interface PaginatedResult<T> {
@@ -89,13 +95,13 @@ async function fetchProductsRaw(params?: ProductFilters) {
 
 export async function fetchProducts(params?: ProductFilters): Promise<Product[]> {
   const res = await fetchProductsRaw(params)
-  const raw = res.data as any[]
+  const raw = res.data as ProductRaw[]
   return raw.map(normalizeProduct)
 }
 
 export async function fetchProductsPage(params?: ProductFilters): Promise<PaginatedResult<Product>> {
   const res = await fetchProductsRaw(params)
-  const raw = res.data as any[]
+  const raw = res.data as ProductRaw[]
   const items = raw.map(normalizeProduct)
   const total = readTotalCount(res.headers?.['x-total-count'], items.length)
   return { items, total }
@@ -112,7 +118,7 @@ export async function fetchRecommendations(params?: RecommendationFilters): Prom
   if (params?.wishlist_ids?.length) query.wishlist_ids = params.wishlist_ids.join(',')
   if (params?.limit != null) query.limit = params.limit
   const res = await axios.get(`${API_BASE}/api/products/recommendations`, { params: query })
-  const raw = res.data as any[]
+  const raw = res.data as ProductRaw[]
   return raw.map(normalizeProduct)
 }
 
@@ -173,7 +179,7 @@ export async function fetchProductReviews(
 
 export async function fetchProductReviewsMeta(productId: number): Promise<{ totalCount: number }> {
   const res = await axios.get(`${API_BASE}/api/products/${productId}/reviews/meta`)
-  return { totalCount: Number((res.data as any)?.totalCount || 0) }
+  return { totalCount: Number((res.data as { totalCount?: number } | null)?.totalCount || 0) }
 }
 
 // The server takes the author and the "verified purchase" badge from your sign-in, not from this form.
