@@ -44,21 +44,15 @@ export interface PaymentIntentResponse {
   paymentStatus: 'PROCESSING' | 'SUCCEEDED' | 'FAILED' | 'REQUIRES_PAYMENT' | 'NOT_REQUIRED'
 }
 
+// Prices and the buyer are decided by the server; only product ids and quantities are sent.
 export async function createOrder(
-  userId: number,
   items: CartItem[],
   token?: string | null,
   couponCode?: string | null,
   shippingAddress?: string | null
 ): Promise<OrderResponse> {
   const payload = {
-    userId,
-    items: items.map((i) => ({
-      productId: i.product.id,
-      quantity: i.quantity,
-      unitPrice: i.product.price,
-      category: i.product.category ?? null,
-    })),
+    items: items.map((i) => ({ productId: i.product.id, quantity: i.quantity })),
     ...(couponCode?.trim() ? { couponCode: couponCode.trim() } : {}),
     ...(shippingAddress?.trim() ? { shippingAddress: shippingAddress.trim() } : {}),
   }

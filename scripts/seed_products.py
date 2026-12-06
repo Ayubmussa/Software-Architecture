@@ -13,6 +13,7 @@ Requires the product-service to be running (default http://localhost:5001).
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 from typing import Any
@@ -24,6 +25,10 @@ except ImportError:
     sys.exit(1)
 
 DEFAULT_BASE_URL = "http://localhost:5001"
+
+# The product-service only answers the gateway, which proves itself with this key (same value as its .env).
+_http = requests.Session()
+_http.headers["X-Internal-Key"] = os.environ.get("INTERNAL_API_KEY", "")
 
 # ---------------------------------------------------------------------------
 # Product catalog — 50 items across 10 categories
@@ -653,7 +658,7 @@ PRODUCTS: list[dict[str, Any]] = [
 
 def _check_service(base_url: str) -> bool:
     try:
-        r = requests.get(f"{base_url.rstrip('/')}/health", timeout=5)
+        r = _http.get(f"{base_url.rstrip('/')}/health", timeout=5)
         return r.ok
     except requests.RequestException:
         return False
@@ -665,7 +670,7 @@ def _fetch_existing_names(base_url: str) -> set[str]:
     limit = 100
     while True:
         try:
-            r = requests.get(
+            r = _http.get(
                 f"{base_url.rstrip('/')}/api/products",
                 params={"skip": skip, "limit": limit},
                 timeout=10,
@@ -691,7 +696,7 @@ def _delete_all_products(base_url: str) -> int:
     limit = 100
     while True:
         try:
-            r = requests.get(
+            r = _http.get(
                 f"{base_url.rstrip('/')}/api/products",
                 params={"skip": skip, "limit": limit},
                 timeout=10,
@@ -706,7 +711,7 @@ def _delete_all_products(base_url: str) -> int:
             pid = p.get("id")
             if pid:
                 try:
-                    requests.delete(
+                    _http.delete(
                         f"{base_url.rstrip('/')}/api/products/{pid}",
                         timeout=5,
                     )
@@ -729,7 +734,7 @@ def _create_product(base_url: str, payload: dict[str, Any]) -> dict | None:
         "image_url": payload.get("image_url"),
     }
     try:
-        r = requests.post(
+        r = _http.post(
             f"{base_url.rstrip('/')}/api/products",
             json=body,
             timeout=10,
@@ -756,7 +761,7 @@ def _create_review(
         "verified_purchase": review.get("verified_purchase", False),
     }
     try:
-        r = requests.post(
+        r = _http.post(
             f"{base_url.rstrip('/')}/api/products/{product_id}/reviews",
             json=body,
             timeout=5,
@@ -769,7 +774,7 @@ def _create_review(
 
 def _reindex(base_url: str) -> bool:
     try:
-        r = requests.post(
+        r = _http.post(
             f"{base_url.rstrip('/')}/api/products/search/reindex",
             timeout=30,
         )

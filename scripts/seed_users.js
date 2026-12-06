@@ -125,6 +125,14 @@ async function seed() {
     }
   }
 
+  // Keep the user-service's order-number counter ahead of the numbers handed out here.
+  const last = await User.findOne().sort({ orderUserId: -1 }).select('orderUserId').lean();
+  await mongoose.connection.collection('counters').updateOne(
+    { _id: 'orderUserId' },
+    { $max: { seq: last?.orderUserId ?? 0 } },
+    { upsert: true },
+  );
+
   console.log();
   console.log(`Done: ${created} user(s) created, ${skipped} skipped.`);
   console.log();

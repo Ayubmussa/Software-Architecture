@@ -3,6 +3,7 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 
 const User = require('../models/user.model');
+const Counter = require('../models/counter.model');
 const OrderEvent = require('../models/orderEvent.model');
 const AuditLog = require('../models/auditLog.model');
 const authMiddleware = require('../middleware/auth.middleware');
@@ -34,12 +35,27 @@ function requireAdmin(req, res, next) {
   return next();
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 router.post('/register', async (req, res) => {
   try {
-    const { email, password, name } = req.body;
+    const { password } = req.body || {};
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
 
     if (!email || !password || !name) {
       return res.status(400).json({ message: 'name, email and password are required' });
+    }
+    if (!EMAIL_RE.test(email) || email.length > 254) {
+      return res.status(400).json({ message: 'Enter a valid email address' });
+    }
+    // bcrypt only reads the first 72 bytes, so longer passwords would silently be cut.
+    if (typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password) > 72) {
+      return res.status(400).json({ message: 'Password must be 8 to 72 characters' });
+    }
+    if (name.length > 100) {
+      return res.status(400).json({ message: 'Name is too long' });
     }
 
     const existing = await User.findOne({ email });
@@ -47,13 +63,18 @@ router.post('/register', async (req, res) => {
       return res.status(409).json({ message: 'Email already in use' });
     }
 
-    const saltRounds = 10;
-    const passwordHash = await bcrypt.hash(password, saltRounds);
+    const passwordHash = await bcrypt.hash(password, 10);
+    const orderUserId = await Counter.nextSeq('orderUserId');
 
-    const maxUser = await User.findOne().sort({ orderUserId: -1 }).select('orderUserId').lean();
-    const orderUserId = (maxUser?.orderUserId ?? 0) + 1;
-
-    const user = await User.create({ email, passwordHash, name, orderUserId });
+    let user;
+    try {
+      user = await User.create({ email, passwordHash, name, orderUserId });
+    } catch (err) {
+      if (err.code === 11000) {
+        return res.status(409).json({ message: 'Email already in use' });
+      }
+      throw err;
+    }
 
     return res.status(201).json({
       id: user.id,
@@ -73,9 +94,10 @@ router.post('/register', async (req, res) => {
 
 router.post('/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { password } = req.body || {};
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
 
-    if (!email || !password) {
+    if (!email || typeof password !== 'string' || !password) {
       return res.status(400).json({ message: 'email and password are required' });
     }
 
@@ -100,6 +122,7 @@ router.post('/login', async (req, res) => {
     const payload = {
       sub: user.id,
       email: user.email,
+      name: user.name,
       role: user.role,
       orderUserId: user.orderUserId,
     };
@@ -131,8 +154,7 @@ router.get('/me', authMiddleware, async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
     if (user.orderUserId == null) {
-      const maxUser = await User.findOne().sort({ orderUserId: -1 }).select('orderUserId').lean();
-      user.orderUserId = (maxUser?.orderUserId ?? 0) + 1;
+      user.orderUserId = await Counter.nextSeq('orderUserId');
       await user.save();
     }
     return res.json(user);
@@ -236,9 +258,9 @@ router.get('/admin/users', authMiddleware, requireAdmin, async (req, res) => {
     const filter = q
       ? {
           $or: [
-            { email: { $regex: q, $options: 'i' } },
-            { name: { $regex: q, $options: 'i' } },
-            { role: { $regex: q, $options: 'i' } },
+            { email: { $regex: escapeRegex(q), $options: 'i' } },
+            { name: { $regex: escapeRegex(q), $options: 'i' } },
+            { role: { $regex: escapeRegex(q), $options: 'i' } },
           ],
         }
       : {};
@@ -262,6 +284,9 @@ router.patch('/admin/users/:id', authMiddleware, requireAdmin, async (req, res) 
       return res.status(404).json({ message: 'User not found' });
     }
     const { role, isActive, name, email } = req.body;
+    if (String(user._id) === String(req.user.id) && (role === 'customer' || isActive === false)) {
+      return res.status(400).json({ message: 'You cannot remove your own admin access' });
+    }
     if (role != null) {
       if (!['customer', 'admin'].includes(role)) {
         return res.status(400).json({ message: 'Invalid role' });
@@ -428,7 +453,7 @@ router.get('/admin/audit-logs', authMiddleware, requireAdmin, async (req, res) =
 
     let filter = {};
     if (q) {
-      const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      const rx = new RegExp(escapeRegex(q), 'i');
       filter = {
         $or: [
           { action: rx },

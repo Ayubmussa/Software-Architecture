@@ -14,7 +14,7 @@ function authMiddleware(req, res, next) {
       return res.status(500).json({ message: 'JWT secret not configured' });
     }
     const payload = jwt.verify(token, secret);
-    req.user = { id: payload.sub, email: payload.email, role: payload.role };
+    req.user = { id: payload.sub, email: payload.email, name: payload.name, role: payload.role };
     return next();
   } catch (err) {
     // eslint-disable-next-line no-console
