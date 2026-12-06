@@ -12,6 +12,16 @@ This repository implements an end-to-end e-commerce platform using a microservic
 - **Order Service (`services/order-service`)**: Java + Spring Boot + MySQL
 - **Infrastructure (`infra`)**: Docker Compose (MongoDB, PostgreSQL, MySQL, RabbitMQ, Elasticsearch)
 
+## Screenshots
+
+| Home | Catalog |
+|---|---|
+| ![Home](docs/screenshots/landing.png) | ![Catalog](docs/screenshots/catalog.png) |
+
+| Admin: users | Admin on a phone |
+|---|---|
+| ![Admin users](docs/screenshots/admin-users.png) | ![Admin on mobile](docs/screenshots/mobile-admin.png) |
+
 ## Implemented Capabilities
 
 - Authentication and profile management
