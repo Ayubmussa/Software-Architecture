@@ -3,7 +3,7 @@ import logging
 import time
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, Header, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -12,6 +12,7 @@ from . import models, schemas
 from .database import Base, SessionLocal, engine
 from .search import delete_product as unindex_product
 from .search import index_product, ping, search_product_ids
+from .security import Actor, get_actor, require_internal
 
 logger = logging.getLogger("product-service")
 
@@ -41,6 +42,7 @@ def _ensure_legacy_schema_compatibility() -> None:
         "ALTER TABLE products ADD COLUMN IF NOT EXISTS image_url VARCHAR(512)",
         "ALTER TABLE product_reviews ADD COLUMN IF NOT EXISTS verified_purchase INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE product_reviews ADD COLUMN IF NOT EXISTS helpful_votes INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE product_reviews ADD COLUMN IF NOT EXISTS author_id VARCHAR(64)",
     ]
     try:
         with engine.begin() as conn:
@@ -56,6 +58,8 @@ app = FastAPI(
     version="1.0.0",
     description="Manages product listings, categories, and inventories.",
 )
+# Every route except /health needs the gateway's internal key.
+router = APIRouter(dependencies=[Depends(require_internal)])
 
 
 @app.middleware("http")
@@ -126,7 +130,7 @@ def health():
     }
 
 
-@app.post(
+@router.post(
     "/api/products",
     response_model=schemas.ProductOut,
     status_code=status.HTTP_201_CREATED,
@@ -140,7 +144,7 @@ def create_product(payload: schemas.ProductCreate, db: Session = Depends(get_db)
     return product
 
 
-@app.get("/api/products/categories", response_model=list[str])
+@router.get("/api/products/categories", response_model=list[str])
 def list_categories(db: Session = Depends(get_db)):
     rows = (
         db.query(models.Product.category)
@@ -151,7 +155,7 @@ def list_categories(db: Session = Depends(get_db)):
     return [r[0] for r in rows if r[0]]
 
 
-@app.get("/api/products", response_model=list[schemas.ProductOut])
+@router.get("/api/products", response_model=list[schemas.ProductOut])
 def list_products(
     response: Response,
     skip: int = 0,
@@ -200,7 +204,7 @@ def list_products(
     return _attach_ratings(db, products)
 
 
-@app.get("/api/products/recommendations", response_model=list[schemas.ProductOut])
+@router.get("/api/products/recommendations", response_model=list[schemas.ProductOut])
 def recommend_products(
     product_id: int | None = None,
     wishlist_ids: str | None = None,
@@ -270,7 +274,7 @@ def recommend_products(
 # /api/products/{product_id}... route. FastAPI matches in declaration order
 # and would otherwise try to coerce the literal "reviews" into product_id:int
 # and return 422.
-@app.get("/api/products/reviews", response_model=list[schemas.ReviewOut])
+@router.get("/api/products/reviews", response_model=list[schemas.ReviewOut])
 def admin_list_reviews(
     response: Response,
     skip: int = 0,
@@ -292,7 +296,7 @@ def admin_list_reviews(
     return query.order_by(models.ProductReview.created_at.desc()).offset(target_skip).limit(target_limit).all()
 
 
-@app.delete("/api/products/reviews/{review_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/api/products/reviews/{review_id}", status_code=status.HTTP_204_NO_CONTENT)
 def admin_delete_review(review_id: int, db: Session = Depends(get_db)):
     review = db.query(models.ProductReview).filter(models.ProductReview.id == review_id).first()
     if not review:
@@ -302,7 +306,7 @@ def admin_delete_review(review_id: int, db: Session = Depends(get_db)):
     return None
 
 
-@app.get("/api/products/{product_id}", response_model=schemas.ProductOut)
+@router.get("/api/products/{product_id}", response_model=schemas.ProductOut)
 def get_product(product_id: int, db: Session = Depends(get_db)):
     product = db.query(models.Product).filter(models.Product.id == product_id).first()
     if not product:
@@ -310,7 +314,7 @@ def get_product(product_id: int, db: Session = Depends(get_db)):
     return _attach_ratings(db, [product])[0]
 
 
-@app.put("/api/products/{product_id}", response_model=schemas.ProductOut)
+@router.put("/api/products/{product_id}", response_model=schemas.ProductOut)
 def update_product(
     product_id: int, payload: schemas.ProductUpdate, db: Session = Depends(get_db)
 ):
@@ -329,7 +333,7 @@ def update_product(
     return product
 
 
-@app.delete("/api/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/api/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_product(product_id: int, db: Session = Depends(get_db)):
     product = db.query(models.Product).filter(models.Product.id == product_id).first()
     if not product:
@@ -341,7 +345,7 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
     return None
 
 
-@app.post("/api/products/search/reindex")
+@router.post("/api/products/search/reindex")
 def reindex_products(db: Session = Depends(get_db)):
     products = db.query(models.Product).all()
     for product in products:
@@ -349,7 +353,7 @@ def reindex_products(db: Session = Depends(get_db)):
     return {"reindexed": len(products)}
 
 
-@app.post("/api/products/reserve")
+@router.post("/api/products/reserve")
 def reserve_inventory(payload: schemas.InventoryAdjustRequest, db: Session = Depends(get_db)):
     requested = payload.items
     merged: dict[int, int] = {}
@@ -393,7 +397,7 @@ def reserve_inventory(payload: schemas.InventoryAdjustRequest, db: Session = Dep
     return {"reserved": True, "items": [{"productId": pid, "quantity": qty} for pid, qty in merged.items()]}
 
 
-@app.post("/api/products/release")
+@router.post("/api/products/release")
 def release_inventory(payload: schemas.InventoryAdjustRequest, db: Session = Depends(get_db)):
     requested = payload.items
     merged: dict[int, int] = {}
@@ -420,15 +424,14 @@ def release_inventory(payload: schemas.InventoryAdjustRequest, db: Session = Dep
     return {"released": True, "items": [{"productId": pid, "quantity": qty} for pid, qty in merged.items()]}
 
 
-@app.get("/api/products/{product_id}/reviews", response_model=list[schemas.ReviewOut])
+@router.get("/api/products/{product_id}/reviews", response_model=list[schemas.ReviewOut])
 def list_reviews(
     product_id: int,
     skip: int = 0,
     limit: int = 5,
     sort: str = "newest",
     response: Response = None,
-    x_voter_key: str | None = Header(default=None),
-    request: Request = None,
+    actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
 ):
     product = db.query(models.Product).filter(models.Product.id == product_id).first()
@@ -449,7 +452,7 @@ def list_reviews(
     target_limit = max(1, min(limit, 50))
     target_skip = max(0, skip)
     reviews = query.offset(target_skip).limit(target_limit).all()
-    voter_key = _resolve_voter_key(x_voter_key, request)
+    voter_key = _voter_key(actor)
     if voter_key:
         review_ids = [r.id for r in reviews]
         voted_ids = set(
@@ -466,16 +469,16 @@ def list_reviews(
     return reviews
 
 
-def _resolve_voter_key(x_voter_key: str | None, request: Request | None) -> str:
-    key = (x_voter_key or "").strip()
-    if key:
-        return key[:255]
-    if request and request.client and request.client.host:
-        return f"ip:{request.client.host}"[:255]
-    return ""
+def _voter_key(actor: Actor) -> str:
+    """One vote per signed-in user; the gateway tells us who that is."""
+    return f"user:{actor.id}" if actor.id else ""
 
 
-@app.get("/api/products/{product_id}/reviews/meta", response_model=schemas.ReviewMetaOut)
+def _can_change(review: models.ProductReview, actor: Actor) -> bool:
+    return actor.is_admin or bool(review.author_id and review.author_id == actor.id)
+
+
+@router.get("/api/products/{product_id}/reviews/meta", response_model=schemas.ReviewMetaOut)
 def reviews_meta(product_id: int, db: Session = Depends(get_db)):
     product = db.query(models.Product).filter(models.Product.id == product_id).first()
     if not product:
@@ -488,7 +491,7 @@ def reviews_meta(product_id: int, db: Session = Depends(get_db)):
     return {"totalCount": int(total or 0)}
 
 
-@app.post(
+@router.post(
     "/api/products/{product_id}/reviews",
     response_model=schemas.ReviewOut,
     status_code=status.HTTP_201_CREATED,
@@ -499,6 +502,7 @@ def create_review(product_id: int, payload: schemas.ReviewCreate, db: Session = 
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
     review = models.ProductReview(
         product_id=product_id,
+        author_id=payload.author_id,
         author_name=payload.author_name.strip(),
         rating=payload.rating,
         comment=payload.comment.strip() if payload.comment else None,
@@ -510,12 +514,12 @@ def create_review(product_id: int, payload: schemas.ReviewCreate, db: Session = 
     return review
 
 
-@app.put("/api/products/{product_id}/reviews/{review_id}", response_model=schemas.ReviewOut)
+@router.put("/api/products/{product_id}/reviews/{review_id}", response_model=schemas.ReviewOut)
 def update_review(
     product_id: int,
     review_id: int,
     payload: schemas.ReviewUpdate,
-    force: bool = False,
+    actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
 ):
     review = (
@@ -528,7 +532,7 @@ def update_review(
     )
     if not review:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
-    if not force and review.author_name.strip().lower() != payload.author_name.strip().lower():
+    if not _can_change(review, actor):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the author can edit this review")
     review.rating = payload.rating
     review.comment = payload.comment.strip() if payload.comment else None
@@ -537,12 +541,11 @@ def update_review(
     return review
 
 
-@app.delete("/api/products/{product_id}/reviews/{review_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/api/products/{product_id}/reviews/{review_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_review(
     product_id: int,
     review_id: int,
-    author_name: str | None = None,
-    force: bool = False,
+    actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
 ):
     review = (
@@ -555,22 +558,18 @@ def delete_review(
     )
     if not review:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
-    if not force:
-        if not author_name:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="author_name is required")
-        if review.author_name.strip().lower() != author_name.strip().lower():
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the author can delete this review")
+    if not _can_change(review, actor):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the author can delete this review")
     db.delete(review)
     db.commit()
     return None
 
 
-@app.post("/api/products/{product_id}/reviews/{review_id}/helpful", response_model=schemas.ReviewOut)
+@router.post("/api/products/{product_id}/reviews/{review_id}/helpful", response_model=schemas.ReviewOut)
 def mark_review_helpful(
     product_id: int,
     review_id: int,
-    x_voter_key: str | None = Header(default=None),
-    request: Request = None,
+    actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
 ):
     review = (
@@ -583,7 +582,7 @@ def mark_review_helpful(
     )
     if not review:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
-    voter_key = _resolve_voter_key(x_voter_key, request)
+    voter_key = _voter_key(actor)
     if not voter_key:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing voter identity")
     exists = (
@@ -604,4 +603,4 @@ def mark_review_helpful(
     return review
 
 
-
+app.include_router(router)

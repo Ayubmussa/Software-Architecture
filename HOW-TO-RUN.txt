@@ -21,16 +21,21 @@ This guide explains how to run all services and the frontend locally.
 2. START THE DATABASES (RECOMMENDED: DOCKER)
 --------------------------------------------------------------------------------
 
-  From the project root:
+  From the project root, first choose passwords for the databases:
+
+    copy infra\.env.example infra\.env      (Windows)   |   cp infra/.env.example infra/.env
+    (open infra/.env and fill in the three passwords; MYSQL_PORT can change if 3306 is taken)
+
+  Then start them:
 
     docker compose -f infra/docker-compose.yml up -d
 
-  This starts:
+  This starts (all reachable from this computer only, not from the network):
     - MongoDB       on localhost:27017  (user-service)
-    - PostgreSQL    on localhost:5432   (product-service), db: product_service, user: postgres, password: password
-    - MySQL         on localhost:3306   (order-service), db: order_service, root password: root
+    - PostgreSQL    on localhost:5432   (product-service), db: product_service, user: postgres
+    - MySQL         on localhost:3306   (order-service), db: order_service, user: order_service
     - RabbitMQ      on localhost:5672   (management UI http://localhost:15672, guest/guest)
-    - Elasticsearch on localhost:9200   (for future product search)
+    - Elasticsearch on localhost:9200   (optional product search)
 
   If you don't use Docker, install and run MongoDB, PostgreSQL, and MySQL
   yourself and create the databases: product_service, order_service.
@@ -49,11 +54,8 @@ This guide explains how to run all services and the frontend locally.
 
   cd services/user-service
 
-  - Copy .env.example to .env and set:
-      PORT=4001
-      MONGO_URI=mongodb://localhost:27017/user-service
-      JWT_SECRET=your-secret-key-here
-      RABBIT_URL=amqp://guest:guest@localhost:5672   # optional, for order analytics
+  - Copy .env.example to .env and set JWT_SECRET and INTERNAL_API_KEY (see "Shared secrets" below).
+    RABBIT_URL is optional, for order analytics.
 
   - Install and run:
       npm install
@@ -76,9 +78,7 @@ This guide explains how to run all services and the frontend locally.
 
   cd services/product-service
 
-  - Create .env (or copy from .env.example) with:
-      DATABASE_URL=postgresql://postgres:password@localhost:5432/product_service
-      ELASTICSEARCH_URL=http://localhost:9200
+  - Copy .env.example to .env, put your POSTGRES_PASSWORD in DATABASE_URL and set INTERNAL_API_KEY.
 
   - Create a virtual environment (optional but recommended):
       python -m venv venv
@@ -89,7 +89,8 @@ This guide explains how to run all services and the frontend locally.
       pip install -r requirements.txt
       python -m uvicorn app.main:app --reload --port 5001
 
-  - Seed sample catalog (55 products, 10 categories, reviews):
+  - Seed sample catalog (55 products, 10 categories, reviews). Run from the project root,
+    with the same INTERNAL_API_KEY set in your shell (the service only answers the gateway):
       python scripts/seed_products.py
     Options:
       python scripts/seed_products.py --reset        # clear existing products first
@@ -108,9 +109,12 @@ This guide explains how to run all services and the frontend locally.
 
   cd services/order-service
 
-  - Ensure MySQL is running and database order_service exists (or let Hibernate create tables with ddl-auto=update).
-  - If using Docker MySQL: root password is "root". Edit src/main/resources/application.properties and set:
-      spring.datasource.password=root
+  - Ensure MySQL is running (step 2). Settings come from environment variables:
+      ORDER_DB_PASSWORD   the MYSQL_PASSWORD from infra/.env
+      INTERNAL_API_KEY    same value as the gateway
+      ORDER_DB_USER       optional, defaults to order_service
+      ORDER_DB_URL        optional, defaults to jdbc:mysql://localhost:3306/order_service...
+                          (use port 3307 if you changed MYSQL_PORT)
 
   - Run (from order-service folder):
       ./mvnw spring-boot:run
@@ -130,14 +134,16 @@ This guide explains how to run all services and the frontend locally.
 
   cd gateway
 
-  - Copy .env.example to .env and set:
-      PORT=4000
-      USER_SERVICE_URL=http://localhost:4001
-      PRODUCT_SERVICE_URL=http://localhost:5001
-      ORDER_SERVICE_URL=http://localhost:8080
-      JWT_SECRET=your-secret-key-here
+  - Copy .env.example to .env and set JWT_SECRET and INTERNAL_API_KEY. The gateway will not
+    start without them. PAYMENT_SIMULATION=true lets customers confirm their own payment at
+    checkout (demo only); CORS_ORIGINS lists the browser addresses allowed to call it.
 
-  IMPORTANT: JWT_SECRET must be the SAME as in the user-service .env.
+  Shared secrets (make each one at least 16 random characters, for example with
+  python -c "import secrets; print(secrets.token_urlsafe(24))"):
+    JWT_SECRET        same value in the gateway and the user-service
+    INTERNAL_API_KEY  same value in the gateway, user-service, product-service and order-service.
+                      Only the gateway should know it: it is how the services tell the gateway
+                      apart from anyone who finds their port.
 
   - Install and run:
       npm install
@@ -184,7 +190,7 @@ This guide explains how to run all services and the frontend locally.
 
   Register a user via the frontend, then browse products and place an order.
   Promo codes supported at checkout: WELCOME10, SAVE20, VIP30, BOOKS15 (Books only).
-  Payment is simulated through payment-intent + webhook confirmation and should auto-mark orders as PAID.
+  Payment is simulated through payment-intent + webhook confirmation (needs PAYMENT_SIMULATION=true on the gateway) and marks the order as PAID.
   Wishlist: sign in, save products from catalog/detail, then open the Wishlist tab to manage saved items.
   Catalog pagination: browse products with page controls; filters reset to page 1 automatically.
   Recommendations: check "Recommended for you" on landing and "Related products" inside product detail.

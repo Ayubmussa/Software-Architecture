@@ -43,6 +43,7 @@ class InventoryAdjustRequest(BaseModel):
 
 
 class ReviewCreate(BaseModel):
+    author_id: str | None = Field(None, max_length=64)
     author_name: str = Field(..., min_length=1, max_length=255)
     rating: int = Field(..., ge=1, le=5)
     comment: str | None = Field(None, max_length=1024)
@@ -65,7 +66,6 @@ class ReviewOut(BaseModel):
 
 
 class ReviewUpdate(BaseModel):
-    author_name: str = Field(..., min_length=1, max_length=255)
     rating: int = Field(..., ge=1, le=5)
     comment: str | None = Field(None, max_length=1024)
 

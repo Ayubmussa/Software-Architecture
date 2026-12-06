@@ -53,9 +53,9 @@ This repository implements an end-to-end e-commerce platform using a microservic
 Detailed instructions are in `HOW-TO-RUN.txt`.  
 Fast path:
 
-1. Start infra:
+1. Start infra: copy `infra/.env.example` to `infra/.env`, choose the passwords, then
    - `docker compose -f infra/docker-compose.yml up -d`
-2. Start services:
+2. Copy each service's `.env.example` to `.env` and fill it in (see Environment Notes), then start the services:
    - `services/user-service`: `npm run dev`
    - `services/product-service`: `python -m uvicorn app.main:app --reload --port 5001`
    - `services/order-service`: `mvnw.cmd spring-boot:run` (Windows) or `./mvnw spring-boot:run`
@@ -71,9 +71,12 @@ Fast path:
 
 ## Environment Notes
 
-- `JWT_SECRET` must match between:
-  - `services/user-service/.env`
-  - `gateway/.env`
+- The gateway will not start without `JWT_SECRET` and `INTERNAL_API_KEY` (at least 16 characters each).
+- `JWT_SECRET` must match between `services/user-service/.env` and `gateway/.env`.
+- `INTERNAL_API_KEY` must be the same in the gateway and all three services. The services answer only requests that carry it, so they cannot be called around the gateway. The order-service reads it, and its database password, from environment variables (see `HOW-TO-RUN.txt`).
+- The gateway decides who the caller is from the sign-in token. It sets the buyer, product prices, review author and the "verified purchase" badge itself; the browser cannot.
+- `PAYMENT_SIMULATION=true` (gateway) lets customers confirm their own payment at checkout. This is a demo: there is no real payment provider. Leave it off and only admins can confirm payments.
+- `CORS_ORIGINS` (gateway) lists the browser addresses allowed to call the API.
 - Optional for admin analytics: set `RABBIT_URL=amqp://guest:guest@localhost:5672` in user-service `.env`, and start order-service with the `rabbit` profile so `order.placed` events are consumed.
 - Existing local RabbitMQ queues created before the durable queue change may need to be deleted from the RabbitMQ UI (`http://localhost:15672`) or recreated by restarting the RabbitMQ container.
 - Example env files are provided (`.env.example` where available).
@@ -85,7 +88,16 @@ Fast path:
   - Node.js, Python, Java/Maven artifacts
   - local env files and secrets
   - IDE/editor and OS-generated files
-- CI workflow lives under `.github/workflows/`.
+- CI (`.github/workflows/`) runs each service's real tests (gateway, user-service against MongoDB, product-service, order-service), builds the frontend and audits the Node dependencies.
+
+## Tests
+
+| Service | Command |
+| --- | --- |
+| gateway | `cd gateway && npm test` |
+| user-service | `cd services/user-service && npm test` (needs MongoDB; set `TEST_MONGO_URI` if it is not on `127.0.0.1:27017`) |
+| product-service | `cd services/product-service && python -m pytest` |
+| order-service | `cd services/order-service && ./mvnw test` |
 
 ## Health / Dev Endpoints
 

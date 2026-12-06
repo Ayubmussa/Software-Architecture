@@ -43,13 +43,8 @@ export interface ProductReview {
   created_at: string
 }
 
-function getReviewVoterKey(): string {
-  if (typeof window === 'undefined') return 'server'
-  const existing = window.localStorage.getItem('multishop.reviewVoterKey')
-  if (existing && existing.trim()) return existing
-  const generated = `voter-${Date.now()}-${Math.random().toString(16).slice(2)}`
-  window.localStorage.setItem('multishop.reviewVoterKey', generated)
-  return generated
+function authHeader(token?: string | null): Record<string, string> {
+  return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
 export async function fetchCategories(): Promise<string[]> {
@@ -161,15 +156,17 @@ export async function deleteProduct(id: number, token?: string | null): Promise<
 
 export async function fetchProductReviews(
   productId: number,
-  params?: { skip?: number; limit?: number; sort?: 'newest' | 'highest' | 'lowest' | 'helpful' }
+  params?: { skip?: number; limit?: number; sort?: 'newest' | 'highest' | 'lowest' | 'helpful' },
+  token?: string | null
 ): Promise<ProductReview[]> {
   const query: Record<string, string | number | undefined> = {}
   if (params?.skip != null) query.skip = params.skip
   if (params?.limit != null) query.limit = params.limit
   if (params?.sort) query.sort = params.sort
+  // The token lets the server mark which reviews you already voted on.
   const res = await axios.get(`${API_BASE}/api/products/${productId}/reviews`, {
     params: query,
-    headers: { 'x-voter-key': getReviewVoterKey() },
+    headers: authHeader(token),
   })
   return Array.isArray(res.data) ? res.data : []
 }
@@ -179,12 +176,14 @@ export async function fetchProductReviewsMeta(productId: number): Promise<{ tota
   return { totalCount: Number((res.data as any)?.totalCount || 0) }
 }
 
+// The server takes the author and the "verified purchase" badge from your sign-in, not from this form.
 export async function createProductReview(
   productId: number,
-  payload: { author_name: string; rating: number; comment?: string | null; verified_purchase?: boolean }
+  payload: { rating: number; comment?: string | null },
+  token: string
 ): Promise<ProductReview> {
   const res = await axios.post(`${API_BASE}/api/products/${productId}/reviews`, payload, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeader(token) },
   })
   return res.data as ProductReview
 }
@@ -192,31 +191,26 @@ export async function createProductReview(
 export async function updateProductReview(
   productId: number,
   reviewId: number,
-  payload: { author_name: string; rating: number; comment?: string | null }
+  payload: { rating: number; comment?: string | null },
+  token: string
 ): Promise<ProductReview> {
   const res = await axios.put(`${API_BASE}/api/products/${productId}/reviews/${reviewId}`, payload, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeader(token) },
   })
   return res.data as ProductReview
 }
 
-export async function deleteProductReview(
-  productId: number,
-  reviewId: number,
-  authorName: string
-): Promise<void> {
+export async function deleteProductReview(productId: number, reviewId: number, token: string): Promise<void> {
   await axios.delete(`${API_BASE}/api/products/${productId}/reviews/${reviewId}`, {
-    params: { author_name: authorName },
+    headers: authHeader(token),
   })
 }
 
-export async function markReviewHelpful(productId: number, reviewId: number): Promise<ProductReview> {
+export async function markReviewHelpful(productId: number, reviewId: number, token: string): Promise<ProductReview> {
   const res = await axios.post(
     `${API_BASE}/api/products/${productId}/reviews/${reviewId}/helpful`,
     undefined,
-    { headers: { 'x-voter-key': getReviewVoterKey() } }
+    { headers: authHeader(token) }
   )
   return res.data as ProductReview
 }
-
-

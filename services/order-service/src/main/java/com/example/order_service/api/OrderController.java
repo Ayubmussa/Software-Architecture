@@ -286,6 +286,9 @@ public class OrderController {
                     if (order.getPaymentReference() == null || !order.getPaymentReference().equals(request.getPaymentReference())) {
                         return ResponseEntity.badRequest().<OrderResponse>build();
                     }
+                    if (order.getStatus() == OrderStatus.CANCELLED || order.getPaymentStatus() == PaymentStatus.SUCCEEDED) {
+                        return ResponseEntity.status(HttpStatus.CONFLICT).<OrderResponse>build();
+                    }
                     String status = request.getStatus().trim().toLowerCase(Locale.ROOT);
                     if ("succeeded".equals(status)) {
                         order.setPaymentStatus(PaymentStatus.SUCCEEDED);

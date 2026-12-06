@@ -22,6 +22,7 @@ class ProductReview(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True)
+    author_id = Column(String(64), nullable=True, index=True)
     author_name = Column(String(255), nullable=False)
     rating = Column(Integer, nullable=False)
     comment = Column(String(1024), nullable=True)

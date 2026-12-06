@@ -13,24 +13,33 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: gateway/package-lock.json
       - run: cd gateway && npm ci
       - run: cd gateway && npm run build
+      - run: cd gateway && npm test
+      - run: cd gateway && npm audit --omit=dev --audit-level=high
 
   user-service:
     runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+    env:
+      TEST_MONGO_URI: mongodb://127.0.0.1:27017/user-service-test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: services/user-service/package-lock.json
       - run: cd services/user-service && npm ci
       - run: cd services/user-service && npm test
-        continue-on-error: true
+      - run: cd services/user-service && npm audit --omit=dev --audit-level=high
 
   product-service:
     runs-on: ubuntu-latest
@@ -38,9 +47,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/product-service/requirements.txt
       - run: cd services/product-service && pip install -r requirements.txt
-      - run: cd services/product-service && python -m py_compile app/main.py app/models.py app/schemas.py app/database.py app/search.py
+      - run: cd services/product-service && python -m pytest -q
 
   order-service:
     runs-on: ubuntu-latest
@@ -50,7 +61,8 @@ jobs:
         with:
           distribution: "temurin"
           java-version: "17"
-      - run: cd services/order-service && chmod +x mvnw && ./mvnw -q compile
+          cache: maven
+      - run: cd services/order-service && chmod +x mvnw && ./mvnw -q -B test
 
   frontend:
     runs-on: ubuntu-latest
@@ -58,8 +70,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: frontend-app/package-lock.json
       - run: cd frontend-app && npm ci
       - run: cd frontend-app && npm run build
+      - run: cd frontend-app && npm audit --omit=dev --audit-level=high

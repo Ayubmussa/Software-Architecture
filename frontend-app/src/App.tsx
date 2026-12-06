@@ -176,7 +176,6 @@ function App() {
   const [reviewComment, setReviewComment] = useState('')
   const [reviewSubmitting, setReviewSubmitting] = useState(false)
   const [reviewEditingId, setReviewEditingId] = useState<number | null>(null)
-  const [purchasedProductIds, setPurchasedProductIds] = useState<number[]>([])
   const [adminProducts, setAdminProducts] = useState<Product[]>([])
   const [adminProductsLoading, setAdminProductsLoading] = useState(false)
   const [adminFormOpen, setAdminFormOpen] = useState<'create' | number | null>(null)
@@ -315,7 +314,7 @@ function App() {
       const nextSkip = append ? productReviews.length : 0
       const pageSize = 5
       const [page, meta] = await Promise.all([
-        fetchProductReviews(productId, { skip: nextSkip, limit: pageSize, sort: reviewSort }),
+        fetchProductReviews(productId, { skip: nextSkip, limit: pageSize, sort: reviewSort }, token),
         fetchProductReviewsMeta(productId),
       ])
       setReviewTotalCount(meta.totalCount)
@@ -415,22 +414,6 @@ function App() {
       .then((data) => setWishlistProducts(data))
       .catch(() => setWishlistProducts([]))
   }, [screen, wishlistIds])
-
-  useEffect(() => {
-    if (!user?.orderUserId) {
-      setPurchasedProductIds([])
-      return
-    }
-    getOrdersForUser(user.orderUserId, token)
-      .then((orderList) => {
-        const purchased = new Set<number>()
-        orderList
-          .filter((o) => ['PAID', 'SHIPPED', 'COMPLETED'].includes(o.status))
-          .forEach((o) => o.items.forEach((it) => purchased.add(it.productId)))
-        setPurchasedProductIds([...purchased])
-      })
-      .catch(() => setPurchasedProductIds([]))
-  }, [user?.orderUserId, token])
 
   useEffect(() => {
     if (screen !== 'orders') return
@@ -712,7 +695,7 @@ function App() {
     if (!user || items.length === 0) return
     setCheckoutLoading(true)
     try {
-      const order = await createOrder(user.orderUserId ?? 1, items, token, couponCode, shippingAddress)
+      const order = await createOrder(items, token, couponCode, shippingAddress)
       try {
         const intent = await createPaymentIntent(order.id, token ?? null)
         await confirmPayment(order.id, intent.paymentReference, token ?? null)
@@ -785,7 +768,7 @@ function App() {
 
   async function handleSubmitReview(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (!productDetail || !user) {
+    if (!productDetail || !user || !token) {
       setApiError('Sign in to leave a review')
       return
     }
@@ -793,18 +776,15 @@ function App() {
     try {
       if (reviewEditingId != null) {
         const updated = await updateProductReview(productDetail.id, reviewEditingId, {
-          author_name: user.name,
           rating: reviewRating,
           comment: reviewComment.trim() || null,
-        })
+        }, token!)
         setProductReviews((prev) => prev.map((r) => (r.id === reviewEditingId ? updated : r)))
       } else {
         const created = await createProductReview(productDetail.id, {
-          author_name: user.name,
           rating: reviewRating,
           comment: reviewComment.trim() || null,
-          verified_purchase: purchasedProductIds.includes(productDetail.id),
-        })
+        }, token!)
         setProductReviews((prev) => [created, ...prev])
       }
       setReviewComment('')
@@ -822,10 +802,10 @@ function App() {
   }
 
   async function handleDeleteReview(reviewId: number) {
-    if (!productDetail || !user) return
+    if (!productDetail || !user || !token) return
     if (!window.confirm('Delete this review?')) return
     try {
-      await deleteProductReview(productDetail.id, reviewId, user.name)
+      await deleteProductReview(productDetail.id, reviewId, token)
       setProductReviews((prev) => prev.filter((r) => r.id !== reviewId))
       setReviewEditingId(null)
       pushNotification('Review deleted.', 'reviews')
@@ -939,9 +919,13 @@ function App() {
 
   async function handleMarkReviewHelpful(reviewId: number) {
     if (!productDetail) return
+    if (!token) {
+      setApiError('Sign in to mark reviews as helpful')
+      return
+    }
     setReviewHelpfulBusyId(reviewId)
     try {
-      const updated = await markReviewHelpful(productDetail.id, reviewId)
+      const updated = await markReviewHelpful(productDetail.id, reviewId, token)
       setProductReviews((prev) => prev.map((r) => (r.id === reviewId ? updated : r)))
     } catch (err) {
       const msg = (err as ApiErrorShape | undefined)?.response?.data?.detail
