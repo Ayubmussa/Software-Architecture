@@ -4,14 +4,16 @@ import com.example.order_service.model.Order;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.util.HashMap;
 import java.util.Map;
 
 @Component
-@ConditionalOnBean(RabbitTemplate.class)
+// Same switch as RabbitConfig. (@ConditionalOnBean on a scanned component runs before the
+// RabbitTemplate exists, so it silently disabled the publisher.)
+@ConditionalOnProperty(name = "spring.rabbitmq.host")
 public class OrderEventPublisher {
 
     private final RabbitTemplate rabbitTemplate;

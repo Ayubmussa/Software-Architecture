@@ -1,5 +1,6 @@
 import json
 import logging
+import threading
 import time
 from uuid import uuid4
 
@@ -11,7 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from . import models, schemas
 from .database import Base, SessionLocal, engine
 from .search import delete_product as unindex_product
-from .search import index_product, ping, search_product_ids
+from .search import index_count, index_product, ping, search_product_ids
 from .security import Actor, get_actor, require_internal
 
 logger = logging.getLogger("product-service")
@@ -93,6 +94,18 @@ async def request_observability(request: Request, call_next):
 def _startup_db_bootstrap() -> None:
     _safe_bootstrap_db()
     _ensure_legacy_schema_compatibility()
+    # In the background: indexing many products must not hold up startup.
+    threading.Thread(target=_reindex_if_empty, daemon=True).start()
+
+
+def _reindex_if_empty() -> None:
+    """Products that existed before Elasticsearch started would otherwise never be searchable."""
+    if index_count() != 0:
+        return
+    with SessionLocal() as db:
+        products = db.query(models.Product).all()
+    for product in products:  # session closed first: don't hold a DB lock while indexing
+        index_product(product)
 
 
 def _attach_ratings(db: Session, products: list[models.Product]) -> list[models.Product]:
@@ -176,15 +189,12 @@ def list_products(
     searched_ids: list[int] | None = None
     if q and q.strip():
         searched_ids = search_product_ids(q.strip(), size=min(limit * 5, 200))
-        if searched_ids is None:
-            # Elasticsearch is unavailable; fallback to SQL ILIKE
+        if not searched_ids:
+            # Elasticsearch is unavailable or has nothing indexed for this; fall back to SQL ILIKE
             term = f"%{q.strip()}%"
             query = query.filter(
                 (models.Product.name.ilike(term)) | (models.Product.description.ilike(term))
             )
-        elif len(searched_ids) == 0:
-            response.headers["X-Total-Count"] = "0"
-            return []
         else:
             query = query.filter(models.Product.id.in_(searched_ids))
     if category and category.strip():

@@ -3,7 +3,7 @@ from typing import Any
 
 import requests
 
-ELASTICSEARCH_URL = os.getenv("ELASTICSEARCH_URL", "http://localhost:9200").rstrip("/")
+ELASTICSEARCH_URL = os.getenv("ELASTICSEARCH_URL", "http://127.0.0.1:9200").rstrip("/")
 INDEX_NAME = os.getenv("ELASTICSEARCH_INDEX", "products")
 
 
@@ -40,6 +40,17 @@ def ensure_index() -> bool:
         return response.status_code in (200, 400)
     except requests.RequestException:
         return False
+
+
+def index_count() -> int | None:
+    """Documents in the index, or None when Elasticsearch is unavailable."""
+    if not ensure_index():
+        return None
+    try:
+        response = requests.get(_url(f"{INDEX_NAME}/_count"), timeout=2)
+        return int(response.json()["count"]) if response.ok else None
+    except (requests.RequestException, KeyError, ValueError):
+        return None
 
 
 def index_product(product: Any) -> None:

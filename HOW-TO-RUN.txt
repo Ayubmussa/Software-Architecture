@@ -35,7 +35,7 @@ This guide explains how to run all services and the frontend locally.
     - PostgreSQL    on localhost:5432   (product-service), db: product_service, user: postgres
     - MySQL         on localhost:3306   (order-service), db: order_service, user: order_service
     - RabbitMQ      on localhost:5672   (management UI http://localhost:15672, guest/guest)
-    - Elasticsearch on localhost:9200   (optional product search)
+    - Elasticsearch on 127.0.0.1:9200   (optional product search)
 
   If you don't use Docker, install and run MongoDB, PostgreSQL, and MySQL
   yourself and create the databases: product_service, order_service.
