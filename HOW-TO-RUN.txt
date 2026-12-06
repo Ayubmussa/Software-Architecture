@@ -120,6 +120,12 @@ This guide explains how to run all services and the frontend locally.
       ./mvnw spring-boot:run
     Or on Windows:  mvnw.cmd spring-boot:run
 
+    Windows only: if startup fails with "Unable to establish loopback connection ...
+    Invalid argument: connect", Java cannot create its internal Unix socket in your temp
+    folder. Point it at a short folder and run again:
+      mkdir C:\jtmp
+      $env:JAVA_TOOL_OPTIONS = '-Djdk.net.unixdomain.tmpdir=C:\jtmp'     (PowerShell)
+
   - Optional (publish order_placed events to RabbitMQ when Rabbit is running):
       mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=rabbit"
     On PowerShell use quotes as shown above.
