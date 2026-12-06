@@ -1,20 +1,7 @@
-import { createContext, useContext, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { Product } from '../api/products'
-
-export interface CartItem {
-  product: Product
-  quantity: number
-}
-
-interface CartContextValue {
-  items: CartItem[]
-  total: number
-  addToCart: (product: Product) => void
-  removeFromCart: (productId: number) => void
-  clearCart: () => void
-}
-
-const CartContext = createContext<CartContextValue | undefined>(undefined)
+import { CartContext } from './cartContext'
+import type { CartItem } from './cartContext'
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([])
@@ -50,12 +37,3 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     </CartContext.Provider>
   )
 }
-
-export function useCart() {
-  const ctx = useContext(CartContext)
-  if (!ctx) {
-    throw new Error('useCart must be used within CartProvider')
-  }
-  return ctx
-}
-

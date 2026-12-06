@@ -234,7 +234,6 @@ export function useShop() {
   useEffect(() => {
     if (screen !== 'catalog') return
     fetchCategories().then(setCategories)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- load on catalog mount only
   }, [screen])
 
   useEffect(() => {
